@@ -78,6 +78,25 @@
             word-wrap: break-word;
             white-space: pre-wrap;
             font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            position: relative;
+        }
+        
+        .terminal-cursor {
+            position: absolute;
+            width: 8px;
+            height: 16px;
+            background-color: #00ff00;
+            animation: blink 1s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+        
+        .terminal-line-updating {
+            background-color: rgba(0, 255, 0, 0.1);
+            border-left: 2px solid #00ff00;
         }
 
         .prompt {
@@ -236,7 +255,7 @@
         </div>
         
         <div class="input-container">
-            <span class="input-prompt">C:\></span>
+            <span class="input-prompt">command:</span>
             <input type="text" class="input-field" id="commandInput" placeholder="Enter command..." autocomplete="off">
         </div>
         
@@ -319,6 +338,171 @@
             
             addOutput(text, type = 'output') {
                 console.log('addOutput called with:', text, 'type:', type);
+                
+                // Handle cursor movement and terminal control sequences
+                if (type === 'output') {
+                    this.handleTerminalOutput(text);
+                } else {
+                    // Handle error messages normally
+                    this.addSimpleOutput(text, type);
+                }
+            }
+            
+            handleTerminalOutput(text) {
+                // Process text for cursor movement and control sequences
+                let processedText = this.processCursorMovement(text);
+                
+                if (processedText.length > 0) {
+                    this.addSimpleOutput(processedText, 'output');
+                }
+            }
+            
+            processCursorMovement(text) {
+                // Handle common cursor movement sequences
+                let result = text;
+                
+                // Handle carriage return (\r) - move cursor to beginning of line
+                if (text.includes('\r')) {
+                    result = this.handleCarriageReturn(text);
+                }
+                
+                // Handle backspace (\b) - move cursor back one position
+                if (text.includes('\b')) {
+                    result = this.handleBackspace(text);
+                }
+                
+                // Handle cursor positioning sequences
+                result = this.handleCursorPositioning(result);
+                
+                return result;
+            }
+            
+            handleCarriageReturn(text) {
+                // Split by \r and process each part
+                const parts = text.split('\r');
+                let result = '';
+                
+                for (let i = 0; i < parts.length; i++) {
+                    if (i === 0) {
+                        result += parts[i];
+                    } else {
+                        // For subsequent parts, we need to handle line overwriting
+                        // Mark the current line as updating for visual feedback
+                        this.markCurrentLineAsUpdating();
+                        result += parts[i];
+                    }
+                }
+                
+                return result;
+            }
+            
+            markCurrentLineAsUpdating() {
+                // Mark the current line as being updated
+                const lastLine = this.terminal.lastElementChild;
+                if (lastLine && lastLine.classList.contains('terminal-line')) {
+                    lastLine.classList.add('terminal-line-updating');
+                    // Remove the updating class after a short delay
+                    setTimeout(() => {
+                        lastLine.classList.remove('terminal-line-updating');
+                    }, 100);
+                }
+            }
+            
+            handleBackspace(text) {
+                // Handle backspace characters
+                let result = text;
+                let backspaceCount = (text.match(/\b/g) || []).length;
+                
+                if (backspaceCount > 0) {
+                    // Remove characters based on backspace count
+                    // This is a simplified implementation
+                    result = text.replace(/\b/g, '');
+                }
+                
+                return result;
+            }
+            
+            handleCursorPositioning(text) {
+                // Handle ANSI cursor positioning sequences
+                // ESC[nA - move cursor up n lines
+                // ESC[nB - move cursor down n lines  
+                // ESC[nC - move cursor right n columns
+                // ESC[nD - move cursor left n columns
+                // ESC[H - move cursor to home position
+                // ESC[n;mH - move cursor to row n, column m
+                
+                let result = text;
+                
+                // Handle cursor movement sequences
+                result = result.replace(/\x1b\[(\d+)?A/g, (match, n) => {
+                    // Move cursor up n lines (default 1)
+                    const lines = parseInt(n) || 1;
+                    this.moveCursorUp(lines);
+                    return '';
+                });
+                
+                result = result.replace(/\x1b\[(\d+)?B/g, (match, n) => {
+                    // Move cursor down n lines (default 1)
+                    const lines = parseInt(n) || 1;
+                    this.moveCursorDown(lines);
+                    return '';
+                });
+                
+                result = result.replace(/\x1b\[(\d+)?C/g, (match, n) => {
+                    // Move cursor right n columns (default 1)
+                    const cols = parseInt(n) || 1;
+                    this.moveCursorRight(cols);
+                    return '';
+                });
+                
+                result = result.replace(/\x1b\[(\d+)?D/g, (match, n) => {
+                    // Move cursor left n columns (default 1)
+                    const cols = parseInt(n) || 1;
+                    this.moveCursorLeft(cols);
+                    return '';
+                });
+                
+                result = result.replace(/\x1b\[H/g, () => {
+                    // Move cursor to home position
+                    this.moveCursorHome();
+                    return '';
+                });
+                
+                result = result.replace(/\x1b\[(\d+);(\d+)H/g, (match, row, col) => {
+                    // Move cursor to specific position
+                    this.moveCursorTo(parseInt(row), parseInt(col));
+                    return '';
+                });
+                
+                return result;
+            }
+            
+            moveCursorUp(lines) {
+                // Visual feedback for cursor movement
+                console.log(`Cursor moved up ${lines} lines`);
+            }
+            
+            moveCursorDown(lines) {
+                console.log(`Cursor moved down ${lines} lines`);
+            }
+            
+            moveCursorRight(cols) {
+                console.log(`Cursor moved right ${cols} columns`);
+            }
+            
+            moveCursorLeft(cols) {
+                console.log(`Cursor moved left ${cols} columns`);
+            }
+            
+            moveCursorHome() {
+                console.log('Cursor moved to home position');
+            }
+            
+            moveCursorTo(row, col) {
+                console.log(`Cursor moved to row ${row}, column ${col}`);
+            }
+            
+            addSimpleOutput(text, type = 'output') {
                 // For character-by-character streaming, append to the last line if it exists
                 let lastLine = this.terminal.lastElementChild;
                 
@@ -468,7 +652,7 @@
                     if (e.key === 'Enter') {
                         const command = this.commandInput.value.trim();
                         if (command) {
-                            this.addOutput(`C:\\> ${command}`, 'prompt');
+                            // this.addOutput(`${command}`, 'prompt');
                             this.sendCommand(command);
                             this.commandInput.value = '';
                         }

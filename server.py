@@ -109,6 +109,7 @@ class CMDWebSocket(tornado.websocket.WebSocketHandler):
         self.last_send_time = time.time()
         self.output_queue = queue.Queue()
         self.output_processor_thread: Optional[threading.Thread] = None
+        self.io_loop = tornado.ioloop.IOLoop.current()
     
     def open(self):
         """Called when a new WebSocket connection is opened"""
@@ -222,9 +223,7 @@ class CMDWebSocket(tornado.websocket.WebSocketHandler):
                         
                         # Put data in queue for processing
                         try:
-                            print("writing message")
-                            tornado.ioloop.IOLoop.current().run_in_executor(None,self.write_message,decoded_data)
-                            print("wrote message")
+                            self.io_loop.add_callback(self.write_message,decoded_data)
                         except Exception as e:
                             print(f"Error queuing output: {e}")
                             break
