@@ -81,18 +81,6 @@
             position: relative;
         }
         
-        .terminal-cursor {
-            position: absolute;
-            width: 8px;
-            height: 16px;
-            background-color: #00ff00;
-            animation: blink 1s infinite;
-        }
-        
-        @keyframes blink {
-            0%, 50% { opacity: 1; }
-            51%, 100% { opacity: 0; }
-        }
         
         .terminal-line-updating {
             background-color: rgba(0, 255, 0, 0.1);
@@ -151,6 +139,29 @@
         .ansi-italic { font-style: italic; }
         .ansi-underline { text-decoration: underline; }
         .ansi-strikethrough { text-decoration: line-through; }
+        
+        /* Enhanced ANSI Support */
+        .ansi-blink { animation: blink 1s infinite; }
+        .ansi-reverse { background-color: currentColor; color: #0c0c0c; }
+        .ansi-hidden { visibility: hidden; }
+        
+        /* 256-color support (basic) */
+        .ansi-256-0 { color: #000000; }
+        .ansi-256-1 { color: #800000; }
+        .ansi-256-2 { color: #008000; }
+        .ansi-256-3 { color: #808000; }
+        .ansi-256-4 { color: #000080; }
+        .ansi-256-5 { color: #800080; }
+        .ansi-256-6 { color: #008080; }
+        .ansi-256-7 { color: #c0c0c0; }
+        .ansi-256-8 { color: #808080; }
+        .ansi-256-9 { color: #ff0000; }
+        .ansi-256-10 { color: #00ff00; }
+        .ansi-256-11 { color: #ffff00; }
+        .ansi-256-12 { color: #0000ff; }
+        .ansi-256-13 { color: #ff00ff; }
+        .ansi-256-14 { color: #00ffff; }
+        .ansi-256-15 { color: #ffffff; }
 
         .input-container {
             display: flex;
@@ -320,10 +331,10 @@
                 console.log('Processing message:', message);
                 if (message.startsWith('ERROR:')) {
                     console.log('Adding error output:', message);
-                    this.addOutput(message, 'error');
+                    this.addSimpleOutput(message, 'error');
                 } else {
                     console.log('Adding output:', message);
-                    this.addOutput(message, 'output');
+                    this.addSimpleOutput(message, 'output');
                 }
             }
             
@@ -332,7 +343,7 @@
                     // Send command as plain text
                     this.ws.send(command);
                 } else {
-                    this.addOutput('Not connected to CMD session.', 'error');
+                    this.addSimpleOutput('Not connected to CMD session.', 'error');
                 }
             }
             
@@ -386,8 +397,9 @@
                     if (i === 0) {
                         result += parts[i];
                     } else {
-                        // For subsequent parts, we need to handle line overwriting
-                        // Mark the current line as updating for visual feedback
+                        // Carriage return - move cursor to beginning of line
+                        this.cursorCol = 0;
+                        this.updateCursorInLine();
                         this.markCurrentLineAsUpdating();
                         result += parts[i];
                     }
@@ -414,8 +426,19 @@
                 let backspaceCount = (text.match(/\b/g) || []).length;
                 
                 if (backspaceCount > 0) {
-                    // Remove characters based on backspace count
-                    // This is a simplified implementation
+                    // Remove any existing cursors before processing
+                    this.removeAllCursors();
+                    
+                    // Move cursor back and remove characters
+                    for (let i = 0; i < backspaceCount; i++) {
+                        if (this.cursorCol > 0) {
+                            this.cursorCol--;
+                            // Remove character at cursor position
+                            this.currentLineContent = this.currentLineContent.substring(0, this.cursorCol) + 
+                                                    this.currentLineContent.substring(this.cursorCol + 1);
+                        }
+                    }
+                    this.updateCursorInLine();
                     result = text.replace(/\b/g, '');
                 }
                 
@@ -478,60 +501,218 @@
             }
             
             moveCursorUp(lines) {
-                // Visual feedback for cursor movement
-                console.log(`Cursor moved up ${lines} lines`);
+                this.cursorRow = Math.max(0, this.cursorRow - lines);
+                this.updateCurrentLine();
+                console.log(`Cursor moved up ${lines} lines to row ${this.cursorRow}`);
             }
             
             moveCursorDown(lines) {
-                console.log(`Cursor moved down ${lines} lines`);
+                this.cursorRow = Math.min(this.terminalRows - 1, this.cursorRow + lines);
+                this.updateCurrentLine();
+                console.log(`Cursor moved down ${lines} lines to row ${this.cursorRow}`);
             }
             
             moveCursorRight(cols) {
-                console.log(`Cursor moved right ${cols} columns`);
+                this.cursorCol = Math.min(this.terminalCols - 1, this.cursorCol + cols);
+                this.updateCurrentLine();
+                console.log(`Cursor moved right ${cols} columns to col ${this.cursorCol}`);
             }
             
             moveCursorLeft(cols) {
-                console.log(`Cursor moved left ${cols} columns`);
+                this.cursorCol = Math.max(0, this.cursorCol - cols);
+                this.updateCurrentLine();
+                console.log(`Cursor moved left ${cols} columns to col ${this.cursorCol}`);
             }
             
             moveCursorHome() {
+                this.cursorRow = 0;
+                this.cursorCol = 0;
+                this.updateCurrentLine();
                 console.log('Cursor moved to home position');
             }
             
             moveCursorTo(row, col) {
-                console.log(`Cursor moved to row ${row}, column ${col}`);
+                this.cursorRow = Math.max(0, Math.min(this.terminalRows - 1, row - 1)); // Convert to 0-based
+                this.cursorCol = Math.max(0, Math.min(this.terminalCols - 1, col - 1)); // Convert to 0-based
+                this.updateCurrentLine();
+                console.log(`Cursor moved to row ${this.cursorRow}, column ${this.cursorCol}`);
+            }
+            
+            updateCurrentLine() {
+                // Ensure we have enough lines
+                while (this.lines.length <= this.cursorRow) {
+                    this.createNewLine();
+                }
+                
+                // Set current line element
+                this.currentLineElement = this.lines[this.cursorRow];
+                
+                // Get content without cursor characters
+                this.currentLineContent = this.getLineContentWithoutCursor();
+                
+                // Update cursor position in the line
+                this.updateCursorInLine();
+            }
+            
+            getLineContentWithoutCursor() {
+                if (!this.currentLineElement) return '';
+                
+                // Get all text content and remove cursor characters
+                let content = this.currentLineElement.textContent || '';
+                // Remove any cursor characters that might be in the content
+                content = content.replace(/\|/g, '');
+                return content;
+            }
+            
+            createNewLine() {
+                const lineElement = document.createElement('div');
+                lineElement.className = 'terminal-line';
+                this.terminal.appendChild(lineElement);
+                this.lines.push(lineElement);
+                this.terminalRows = this.lines.length;
+                return lineElement;
+            }
+            
+            updateCursorInLine() {
+                if (!this.currentLineElement) {
+                    console.log('No current line element in updateCursorInLine');
+                    return;
+                }
+                
+                console.log(`updateCursorInLine: content="${this.currentLineContent}", cursorCol=${this.cursorCol}`);
+                
+                // Remove any existing cursor from all lines
+                this.removeAllCursors();
+                
+                // Create single cursor indicator
+                const cursorSpan = document.createElement('span');
+                cursorSpan.className = 'terminal-cursor';
+                cursorSpan.textContent = '|';
+                cursorSpan.id = 'main-cursor';
+                
+                // Insert cursor at current position
+                const content = this.currentLineContent;
+                const beforeCursor = content.substring(0, this.cursorCol);
+                const afterCursor = content.substring(this.cursorCol);
+                
+                console.log(`Before cursor: "${beforeCursor}", After cursor: "${afterCursor}"`);
+                
+                this.currentLineElement.innerHTML = '';
+                
+                if (beforeCursor) {
+                    const beforeSpan = document.createElement('span');
+                    beforeSpan.textContent = beforeCursor;
+                    this.currentLineElement.appendChild(beforeSpan);
+                    console.log('Added before cursor content');
+                }
+                
+                this.currentLineElement.appendChild(cursorSpan);
+                console.log('Added cursor');
+                
+                if (afterCursor) {
+                    const afterSpan = document.createElement('span');
+                    afterSpan.textContent = afterCursor;
+                    this.currentLineElement.appendChild(afterSpan);
+                    console.log('Added after cursor content');
+                }
+                
+                console.log(`Final line HTML: ${this.currentLineElement.innerHTML}`);
+            }
+            
+            removeAllCursors() {
+                // Remove all existing cursors from all lines
+                const existingCursors = document.querySelectorAll('.terminal-cursor');
+                existingCursors.forEach(cursor => cursor.remove());
             }
             
             addSimpleOutput(text, type = 'output') {
-                // For character-by-character streaming, append to the last line if it exists
-                let lastLine = this.terminal.lastElementChild;
-                
-                if (type === 'output' && lastLine && !lastLine.classList.contains('terminal-line')) {
-                    // If the last element is not a terminal line, create a new one
-                    lastLine = null;
+                console.log(`addSimpleOutput called with text: "${text}", type: ${type}`);
+                if (type === 'output') {
+                    this.addSimpleText(text);
+                } else {
+                    // Handle error messages normally
+                    this.addErrorOutput(text);
                 }
+            }
+            
+            addSimpleText(text) {
+                // Simple method that just adds text to the terminal
+                console.log(`addSimpleText called with: "${text}"`);
                 
-                if (!lastLine) {
-                    // Create new line
+                // Create a new line if needed
+                let lastLine = this.terminal.lastElementChild;
+                if (!lastLine || !lastLine.classList.contains('terminal-line')) {
                     lastLine = document.createElement('div');
                     lastLine.className = 'terminal-line';
                     this.terminal.appendChild(lastLine);
-                    console.log('Created new terminal line');
                 }
                 
-                if (type === 'output' && this.containsAnsiCodes(text)) {
-                    // Parse ANSI codes and create styled spans
-                    console.log('Parsing ANSI codes');
-                    const parsedContent = this.parseAnsiCodes(text);
-                    lastLine.appendChild(parsedContent);
-                } else {
-                    const span = document.createElement('span');
-                    span.className = type;
-                    span.textContent = text;
-                    lastLine.appendChild(span);
-                    console.log('Added span to terminal line');
+                // Add the text directly
+                lastLine.textContent += text;
+                
+                console.log(`Added text to line: "${lastLine.textContent}"`);
+                this.scrollToBottom();
+            }
+            
+            addTextAtCursor(text) {
+                console.log(`addTextAtCursor called with text: "${text}"`);
+                console.log(`Current cursor position: row=${this.cursorRow}, col=${this.cursorCol}`);
+                console.log(`Current line content: "${this.currentLineContent}"`);
+                console.log(`Lines array length: ${this.lines.length}`);
+                
+                // Ensure we have a current line
+                if (!this.currentLineElement || this.lines.length === 0) {
+                    console.log('No current line element, creating one');
+                    this.updateCurrentLine();
                 }
                 
+                // Remove any existing cursors before adding text
+                this.removeAllCursors();
+                
+                // Add text at current cursor position
+                this.currentLineContent = this.currentLineContent.substring(0, this.cursorCol) + 
+                                        text + 
+                                        this.currentLineContent.substring(this.cursorCol);
+                
+                console.log(`Updated line content: "${this.currentLineContent}"`);
+                
+                // Update cursor position
+                this.cursorCol += text.length;
+                
+                // Handle newlines
+                if (text.includes('\n')) {
+                    console.log('Handling newlines');
+                    const lines = text.split('\n');
+                    for (let i = 0; i < lines.length - 1; i++) {
+                        this.cursorRow++;
+                        this.cursorCol = 0;
+                        this.updateCurrentLine();
+                    }
+                    // Last line content
+                    this.currentLineContent = lines[lines.length - 1];
+                    this.cursorCol = this.currentLineContent.length;
+                }
+                
+                // Update the line display with single cursor
+                this.updateCursorInLine();
+                
+                console.log(`Final cursor position: row=${this.cursorRow}, col=${this.cursorCol}`);
+                console.log(`Final line content: "${this.currentLineContent}"`);
+                
+                this.scrollToBottom();
+            }
+            
+            addErrorOutput(text) {
+                // Create a new line for error messages
+                const errorLine = document.createElement('div');
+                errorLine.className = 'terminal-line';
+                const span = document.createElement('span');
+                span.className = 'error';
+                span.textContent = text;
+                errorLine.appendChild(span);
+                this.terminal.appendChild(errorLine);
+                this.lines.push(errorLine);
+                this.terminalRows = this.lines.length;
                 this.scrollToBottom();
             }
             
@@ -586,8 +767,8 @@
             processAnsiCodes(codes) {
                 const classes = [];
                 
-                for (const code of codes) {
-                    const num = parseInt(code);
+                for (let i = 0; i < codes.length; i++) {
+                    const num = parseInt(codes[i]);
                     
                     // Reset
                     if (num === 0) {
@@ -598,6 +779,9 @@
                     else if (num === 2) classes.push('ansi-dim');
                     else if (num === 3) classes.push('ansi-italic');
                     else if (num === 4) classes.push('ansi-underline');
+                    else if (num === 5) classes.push('ansi-blink');
+                    else if (num === 7) classes.push('ansi-reverse');
+                    else if (num === 8) classes.push('ansi-hidden');
                     else if (num === 9) classes.push('ansi-strikethrough');
                     // Text colors
                     else if (num === 30) classes.push('ansi-black');
@@ -633,6 +817,23 @@
                     else if (num === 105) classes.push('ansi-bg-bright-magenta');
                     else if (num === 106) classes.push('ansi-bg-bright-cyan');
                     else if (num === 107) classes.push('ansi-bg-bright-white');
+                    // 256-color support
+                    else if (num === 38 && i + 2 < codes.length && codes[i + 1] === '5') {
+                        // ESC[38;5;n - 256 color foreground
+                        const colorNum = parseInt(codes[i + 2]);
+                        if (colorNum >= 0 && colorNum <= 15) {
+                            classes.push(`ansi-256-${colorNum}`);
+                        }
+                        i += 2; // Skip the next two codes
+                    }
+                    else if (num === 48 && i + 2 < codes.length && codes[i + 1] === '5') {
+                        // ESC[48;5;n - 256 color background
+                        const colorNum = parseInt(codes[i + 2]);
+                        if (colorNum >= 0 && colorNum <= 15) {
+                            classes.push(`ansi-bg-256-${colorNum}`);
+                        }
+                        i += 2; // Skip the next two codes
+                    }
                 }
                 
                 return classes;
