@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Windows CMD Web Interface</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            background-color: #0c0c0c;
+            color: #cccccc;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        .header {
+            background-color: #1e1e1e;
+            padding: 10px 20px;
+            border-bottom: 1px solid #333;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .title {
+            color: #00ff00;
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #ff0000;
+            animation: pulse 2s infinite;
+        }
+
+        .status-indicator.connected {
+            background-color: #00ff00;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+
+        .terminal {
+            flex: 1;
+            background-color: #0c0c0c;
+            padding: 20px;
+            overflow-y: auto;
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+        .terminal-line {
+            margin-bottom: 0;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+        }
+
+        .prompt {
+            color: #00ff00;
+        }
+
+        .output {
+            color: #cccccc;
+        }
+
+        .error {
+            color: #ff6b6b;
+        }
+
+        /* ANSI Color Support */
+        .ansi-black { color: #000000; }
+        .ansi-red { color: #cd0000; }
+        .ansi-green { color: #00cd00; }
+        .ansi-yellow { color: #cdcd00; }
+        .ansi-blue { color: #0000ee; }
+        .ansi-magenta { color: #cd00cd; }
+        .ansi-cyan { color: #00cdcd; }
+        .ansi-white { color: #e5e5e5; }
+        .ansi-bright-black { color: #7f7f7f; }
+        .ansi-bright-red { color: #ff0000; }
+        .ansi-bright-green { color: #00ff00; }
+        .ansi-bright-yellow { color: #ffff00; }
+        .ansi-bright-blue { color: #5c5cff; }
+        .ansi-bright-magenta { color: #ff00ff; }
+        .ansi-bright-cyan { color: #00ffff; }
+        .ansi-bright-white { color: #ffffff; }
+        
+        .ansi-bg-black { background-color: #000000; }
+        .ansi-bg-red { background-color: #cd0000; }
+        .ansi-bg-green { background-color: #00cd00; }
+        .ansi-bg-yellow { background-color: #cdcd00; }
+        .ansi-bg-blue { background-color: #0000ee; }
+        .ansi-bg-magenta { background-color: #cd00cd; }
+        .ansi-bg-cyan { background-color: #00cdcd; }
+        .ansi-bg-white { background-color: #e5e5e5; }
+        .ansi-bg-bright-black { background-color: #7f7f7f; }
+        .ansi-bg-bright-red { background-color: #ff0000; }
+        .ansi-bg-bright-green { background-color: #00ff00; }
+        .ansi-bg-bright-yellow { background-color: #ffff00; }
+        .ansi-bg-bright-blue { background-color: #5c5cff; }
+        .ansi-bg-bright-magenta { background-color: #ff00ff; }
+        .ansi-bg-bright-cyan { background-color: #00ffff; }
+        .ansi-bg-bright-white { background-color: #ffffff; }
+        
+        .ansi-bold { font-weight: bold; }
+        .ansi-dim { opacity: 0.5; }
+        .ansi-italic { font-style: italic; }
+        .ansi-underline { text-decoration: underline; }
+        .ansi-strikethrough { text-decoration: line-through; }
+
+        .input-container {
+            display: flex;
+            background-color: #1e1e1e;
+            border-top: 1px solid #333;
+            padding: 10px 20px;
+        }
+
+        .input-prompt {
+            color: #00ff00;
+            margin-right: 10px;
+            user-select: none;
+        }
+
+        .input-field {
+            flex: 1;
+            background-color: transparent;
+            border: none;
+            color: #cccccc;
+            font-family: inherit;
+            font-size: 14px;
+            outline: none;
+        }
+
+        .input-field::placeholder {
+            color: #666;
+        }
+
+        .help-text {
+            background-color: #1e1e1e;
+            padding: 10px 20px;
+            border-top: 1px solid #333;
+            font-size: 12px;
+            color: #888;
+        }
+
+        .help-text a {
+            color: #00ff00;
+            text-decoration: none;
+        }
+
+        .help-text a:hover {
+            text-decoration: underline;
+        }
+
+        /* Scrollbar styling */
+        .terminal::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .terminal::-webkit-scrollbar-track {
+            background: #1e1e1e;
+        }
+
+        .terminal::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 4px;
+        }
+
+        .terminal::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .header {
+                padding: 8px 15px;
+            }
+            
+            .title {
+                font-size: 14px;
+            }
+            
+            .terminal {
+                padding: 15px;
+                font-size: 12px;
+            }
+            
+            .input-container {
+                padding: 8px 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div class="title">Windows CMD Web Interface</div>
+            <div class="status">
+                <div class="status-indicator" id="statusIndicator"></div>
+                <span id="statusText">Connecting...</span>
+            </div>
+        </div>
+        
+        <div class="terminal" id="terminal">
+            <div class="terminal-line">
+                <span class="prompt">Welcome to Windows CMD Web Interface</span>
+            </div>
+            <div class="terminal-line">
+                <span class="output">Connecting to CMD session...</span>
+            </div>
+        </div>
+        
+        <div class="input-container">
+            <span class="input-prompt">C:\></span>
+            <input type="text" class="input-field" id="commandInput" placeholder="Enter command..." autocomplete="off">
+        </div>
+        
+        <div class="help-text">
+            <strong>Commands:</strong> Type any Windows CMD command | <strong>Exit:</strong> Type "exit" or "quit" to close session | 
+            <strong>Help:</strong> <a href="#" onclick="showHelp()">Show available commands</a>
+        </div>
+    </div>
+
+    <script>
+        class CMDInterface {
+            constructor() {
+                this.ws = null;
+                this.terminal = document.getElementById('terminal');
+                this.commandInput = document.getElementById('commandInput');
+                this.statusIndicator = document.getElementById('statusIndicator');
+                this.statusText = document.getElementById('statusText');
+                this.isConnected = false;
+                
+                this.init();
+            }
+            
+            init() {
+                this.connect();
+                this.setupEventListeners();
+            }
+            
+            connect() {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}/ws`;
+                
+                this.ws = new WebSocket(wsUrl);
+                
+                this.ws.onopen = () => {
+                    this.isConnected = true;
+                    this.updateStatus('Connected', true);
+                    this.addOutput('Connected to CMD session. You can now enter commands.', 'output');
+                    this.commandInput.focus();
+                };
+                
+                this.ws.onmessage = (event) => {
+                    // Handle plain text messages directly
+                    console.log('Received WebSocket message:', event.data);
+                    this.handleMessage(event.data);
+                };
+                
+                this.ws.onclose = () => {
+                    this.isConnected = false;
+                    this.updateStatus('Disconnected', false);
+                    this.addOutput('Connection lost. Attempting to reconnect...', 'error');
+                    setTimeout(() => this.connect(), 3000);
+                };
+                
+                this.ws.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                    this.updateStatus('Error', false);
+                };
+            }
+            
+            handleMessage(message) {
+                // Handle plain text messages
+                console.log('Processing message:', message);
+                if (message.startsWith('ERROR:')) {
+                    console.log('Adding error output:', message);
+                    this.addOutput(message, 'error');
+                } else {
+                    console.log('Adding output:', message);
+                    this.addOutput(message, 'output');
+                }
+            }
+            
+            sendCommand(command) {
+                if (this.isConnected && this.ws) {
+                    // Send command as plain text
+                    this.ws.send(command);
+                } else {
+                    this.addOutput('Not connected to CMD session.', 'error');
+                }
+            }
+            
+            addOutput(text, type = 'output') {
+                console.log('addOutput called with:', text, 'type:', type);
+                // For character-by-character streaming, append to the last line if it exists
+                let lastLine = this.terminal.lastElementChild;
+                
+                if (type === 'output' && lastLine && !lastLine.classList.contains('terminal-line')) {
+                    // If the last element is not a terminal line, create a new one
+                    lastLine = null;
+                }
+                
+                if (!lastLine) {
+                    // Create new line
+                    lastLine = document.createElement('div');
+                    lastLine.className = 'terminal-line';
+                    this.terminal.appendChild(lastLine);
+                    console.log('Created new terminal line');
+                }
+                
+                if (type === 'output' && this.containsAnsiCodes(text)) {
+                    // Parse ANSI codes and create styled spans
+                    console.log('Parsing ANSI codes');
+                    const parsedContent = this.parseAnsiCodes(text);
+                    lastLine.appendChild(parsedContent);
+                } else {
+                    const span = document.createElement('span');
+                    span.className = type;
+                    span.textContent = text;
+                    lastLine.appendChild(span);
+                    console.log('Added span to terminal line');
+                }
+                
+                this.scrollToBottom();
+            }
+            
+            containsAnsiCodes(text) {
+                return /\x1b\[[0-9;]*m/.test(text);
+            }
+            
+            parseAnsiCodes(text) {
+                const fragment = document.createDocumentFragment();
+                const ansiRegex = /\x1b\[([0-9;]*)m/g;
+                let lastIndex = 0;
+                let match;
+                let currentClasses = [];
+                
+                while ((match = ansiRegex.exec(text)) !== null) {
+                    // Add text before the ANSI code
+                    if (match.index > lastIndex) {
+                        const textNode = document.createTextNode(text.slice(lastIndex, match.index));
+                        if (currentClasses.length > 0) {
+                            const span = document.createElement('span');
+                            span.className = currentClasses.join(' ');
+                            span.appendChild(textNode);
+                            fragment.appendChild(span);
+                        } else {
+                            fragment.appendChild(textNode);
+                        }
+                    }
+                    
+                    // Process the ANSI code
+                    const codes = match[1].split(';').filter(code => code !== '');
+                    currentClasses = this.processAnsiCodes(codes);
+                    
+                    lastIndex = match.index + match[0].length;
+                }
+                
+                // Add remaining text
+                if (lastIndex < text.length) {
+                    const textNode = document.createTextNode(text.slice(lastIndex));
+                    if (currentClasses.length > 0) {
+                        const span = document.createElement('span');
+                        span.className = currentClasses.join(' ');
+                        span.appendChild(textNode);
+                        fragment.appendChild(span);
+                    } else {
+                        fragment.appendChild(textNode);
+                    }
+                }
+                
+                return fragment;
+            }
+            
+            processAnsiCodes(codes) {
+                const classes = [];
+                
+                for (const code of codes) {
+                    const num = parseInt(code);
+                    
+                    // Reset
+                    if (num === 0) {
+                        classes.length = 0;
+                    }
+                    // Text styles
+                    else if (num === 1) classes.push('ansi-bold');
+                    else if (num === 2) classes.push('ansi-dim');
+                    else if (num === 3) classes.push('ansi-italic');
+                    else if (num === 4) classes.push('ansi-underline');
+                    else if (num === 9) classes.push('ansi-strikethrough');
+                    // Text colors
+                    else if (num === 30) classes.push('ansi-black');
+                    else if (num === 31) classes.push('ansi-red');
+                    else if (num === 32) classes.push('ansi-green');
+                    else if (num === 33) classes.push('ansi-yellow');
+                    else if (num === 34) classes.push('ansi-blue');
+                    else if (num === 35) classes.push('ansi-magenta');
+                    else if (num === 36) classes.push('ansi-cyan');
+                    else if (num === 37) classes.push('ansi-white');
+                    else if (num === 90) classes.push('ansi-bright-black');
+                    else if (num === 91) classes.push('ansi-bright-red');
+                    else if (num === 92) classes.push('ansi-bright-green');
+                    else if (num === 93) classes.push('ansi-bright-yellow');
+                    else if (num === 94) classes.push('ansi-bright-blue');
+                    else if (num === 95) classes.push('ansi-bright-magenta');
+                    else if (num === 96) classes.push('ansi-bright-cyan');
+                    else if (num === 97) classes.push('ansi-bright-white');
+                    // Background colors
+                    else if (num === 40) classes.push('ansi-bg-black');
+                    else if (num === 41) classes.push('ansi-bg-red');
+                    else if (num === 42) classes.push('ansi-bg-green');
+                    else if (num === 43) classes.push('ansi-bg-yellow');
+                    else if (num === 44) classes.push('ansi-bg-blue');
+                    else if (num === 45) classes.push('ansi-bg-magenta');
+                    else if (num === 46) classes.push('ansi-bg-cyan');
+                    else if (num === 47) classes.push('ansi-bg-white');
+                    else if (num === 100) classes.push('ansi-bg-bright-black');
+                    else if (num === 101) classes.push('ansi-bg-bright-red');
+                    else if (num === 102) classes.push('ansi-bg-bright-green');
+                    else if (num === 103) classes.push('ansi-bg-bright-yellow');
+                    else if (num === 104) classes.push('ansi-bg-bright-blue');
+                    else if (num === 105) classes.push('ansi-bg-bright-magenta');
+                    else if (num === 106) classes.push('ansi-bg-bright-cyan');
+                    else if (num === 107) classes.push('ansi-bg-bright-white');
+                }
+                
+                return classes;
+            }
+            
+            scrollToBottom() {
+                this.terminal.scrollTop = this.terminal.scrollHeight;
+            }
+            
+            updateStatus(text, connected) {
+                this.statusText.textContent = text;
+                this.statusIndicator.className = `status-indicator ${connected ? 'connected' : ''}`;
+            }
+            
+            setupEventListeners() {
+                this.commandInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        const command = this.commandInput.value.trim();
+                        if (command) {
+                            this.addOutput(`C:\\> ${command}`, 'prompt');
+                            this.sendCommand(command);
+                            this.commandInput.value = '';
+                        }
+                    }
+                });
+                
+                // Focus input when clicking anywhere
+                document.addEventListener('click', () => {
+                    this.commandInput.focus();
+                });
+                
+                // Handle Ctrl+C
+                document.addEventListener('keydown', (e) => {
+                    if (e.ctrlKey && e.key === 'c') {
+                        e.preventDefault();
+                        this.sendCommand('^C');
+                    }
+                });
+            }
+        }
+        
+        function showHelp() {
+            const helpText = `
+Available Commands:
+• dir - List directory contents
+• cd <path> - Change directory
+• type <file> - Display file contents
+• copy <source> <dest> - Copy files
+• move <source> <dest> - Move files
+• del <file> - Delete files
+• mkdir <name> - Create directory
+• rmdir <name> - Remove directory
+• ipconfig - Network configuration
+• ping <host> - Ping a host
+• tasklist - List running processes
+• systeminfo - System information
+• exit/quit - Close CMD session
+            `;
+            alert(helpText);
+        }
+        
+        // Initialize the interface when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            new CMDInterface();
+        });
+    </script>
+</body>
+</html>
+
